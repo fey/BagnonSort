@@ -558,8 +558,14 @@ timer:Hide()
 
 local function SetButtonEnabled(enabled)
 	local btn = getglobal("BagnonSortButton")
-	if btn then
-		if enabled then btn:Enable() else btn:Disable() end
+	if not btn then return end
+	local fs = btn:GetFontString()
+	if enabled then
+		btn:Enable()
+		if fs then fs:SetTextColor(1, 0.82, 0) end     -- обычный (жёлтый)
+	else
+		btn:Disable()
+		if fs then fs:SetTextColor(0.5, 0.5, 0.5) end   -- серый (недоступна)
 	end
 end
 
@@ -613,30 +619,43 @@ SlashCmdList["BAGNONSORT"] = function()
 end
 
 --[[ Кнопка на окне Bagnon: обёртка глобальной BagnonFrame_Generate
-     (паттерн из Bagnon_Core/core/Frame.lua:71-78 и spot/spot.lua). ]]--
+     (паттерн из Bagnon_Core/core/Frame.lua:71-78 и spot/spot.lua).
+     Кнопка текстовая, как "Показать сумки" (BagnonShowBags): без графической рамки,
+     шрифт GameFontNormal, подсветка при наведении сменой цвета текста. ]]--
 local function AttachButton(frame)
 	if frame:GetName() ~= "Bagnon" then return end
 	if getglobal("BagnonSortButton") then return end
 
-	local btn = CreateFrame("Button", "BagnonSortButton", frame, "UIPanelButtonTemplate")
-	btn:SetWidth(72)
-	btn:SetHeight(22)
+	local btn = CreateFrame("Button", "BagnonSortButton", frame)
+	btn:SetHeight(32)
+	btn:SetWidth(60)
+
+	local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	fs:SetAllPoints(btn)
+	fs:SetJustifyH("LEFT")
+	btn:SetFontString(fs)
 	btn:SetText(BagnonSort_L.BUTTON)
 
 	local anchor = getglobal("BagnonShowBags")
 	if anchor then
 		btn:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", 4, 0)
 	else
-		btn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 88, 4)
+		btn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 88, 0)
 	end
 
 	btn:SetScript("OnClick", function() Run() end)
 	btn:SetScript("OnEnter", function()
+		if this:IsEnabled() == 1 then
+			this:GetFontString():SetTextColor(1, 1, 1)   -- highlight (белый)
+		end
 		GameTooltip:SetOwner(this, "ANCHOR_LEFT")
 		GameTooltip:SetText(BagnonSort_L.TOOLTIP)
 		GameTooltip:Show()
 	end)
 	btn:SetScript("OnLeave", function()
+		if this:IsEnabled() == 1 then
+			this:GetFontString():SetTextColor(1, 0.82, 0)  -- обычный (жёлтый)
+		end
 		GameTooltip:Hide()
 	end)
 end
