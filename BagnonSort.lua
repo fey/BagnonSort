@@ -52,6 +52,7 @@ end
 
 --[[ Константы и таблицы состояния (sort.lua:36-116) ]]--
 local playerBags = {0, 1, 2, 3, 4}
+local bankBags   = {-1, 5, 6, 7, 8, 9, 10}   -- основной банк (-1) + купленные банковские сумки
 
 local MAX_MOVE_TIME = 1.25
 local WAIT_TIME = 0.05
@@ -104,7 +105,7 @@ local inventorySlots = {
 }
 
 -- Предварительные объявления взаимно-рекурсивных функций
-local DoMoves, StartStacking, StopStacking, Run
+local DoMoves, StartStacking, StopStacking, Run, RunBank
 
 --[[ Кодирование слота (sort.lua:376-382) ]]--
 local function EncodeBagSlot(bag, slot)
@@ -439,7 +440,7 @@ end
 local hasItemFamily = (type(GetItemFamily) == "function")
 
 local function IsSpecialtyBag(bagID)
-	if bagID == 0 then return false end
+	if bagID <= 0 then return false end   -- рюкзак (0) и основной банк (-1) — не спец-сумки
 	local inventorySlot = ContainerIDToInventoryID(bagID)
 	if not inventorySlot then return false end
 	local link = GetInventoryItemLink("player", inventorySlot)
@@ -448,10 +449,11 @@ local function IsSpecialtyBag(bagID)
 	return family and family > 0
 end
 
--- Пул сортировки: рюкзак + обычные сумки. Если GetItemFamily недоступна — все 0..4.
-local function BuildPool()
+-- Пул сортировки из переданного списка контейнеров, без спец-сумок
+-- (если GetItemFamily недоступна — берём все переданные контейнеры).
+local function BuildPool(bags)
 	local pool = {}
-	for _, bag in ipairs(playerBags) do
+	for _, bag in ipairs(bags) do
 		if not (hasItemFamily and IsSpecialtyBag(bag)) then
 			tinsert(pool, bag)
 		end
@@ -556,16 +558,21 @@ timer:SetScript("OnUpdate", function()
 end)
 timer:Hide()
 
+local sortButtonNames = { "BagnonSortButton", "BanknonSortButton" }
+
 local function SetButtonEnabled(enabled)
-	local btn = getglobal("BagnonSortButton")
-	if not btn then return end
-	local fs = btn:GetFontString()
-	if enabled then
-		btn:Enable()
-		if fs then fs:SetTextColor(1, 0.82, 0) end     -- обычный (жёлтый)
-	else
-		btn:Disable()
-		if fs then fs:SetTextColor(0.5, 0.5, 0.5) end   -- серый (недоступна)
+	for _, name in ipairs(sortButtonNames) do
+		local btn = getglobal(name)
+		if btn then
+			local fs = btn:GetFontString()
+			if enabled then
+				btn:Enable()
+				if fs then fs:SetTextColor(1, 0.82, 0) end     -- обычный (жёлтый)
+			else
+				btn:Disable()
+				if fs then fs:SetTextColor(0.5, 0.5, 0.5) end   -- серый (недоступна)
+			end
+		end
 	end
 end
 
@@ -598,13 +605,17 @@ StopStacking = function(message)
 end
 
 --[[ Точка входа (sort.lua:874-905) ]]--
-Run = function()
+local function StartSort(bags, requireBank)
 	if timer:IsShown() then
 		Print(BagnonSort_L.RUNNING)
 		return
 	end
+	if requireBank and not bgn_atBank then   -- предметы банка можно двигать только при открытом банке
+		Print(BagnonSort_L.NEED_BANK)
+		return
+	end
 
-	local pool = BuildPool()
+	local pool = BuildPool(bags)
 
 	ScanBags(pool)
 	Stack(pool, pool, IsPartial)
@@ -612,21 +623,43 @@ Run = function()
 	StartStacking()
 end
 
---[[ Слэш-команда ]]--
-SLASH_BAGNONSORT1 = "/bsort"
-SlashCmdList["BAGNONSORT"] = function()
-	Run()
+Run = function()
+	StartSort(playerBags, false)
 end
 
---[[ Кнопка на окне Bagnon: обёртка глобальной BagnonFrame_Generate
+RunBank = function()
+	StartSort(bankBags, true)
+end
+
+--[[ Слэш-команда: /bsort — сумки, /bsort bank — банк ]]--
+SLASH_BAGNONSORT1 = "/bsort"
+SlashCmdList["BAGNONSORT"] = function(msg)
+	if msg and string.lower(msg) == "bank" then
+		RunBank()
+	else
+		Run()
+	end
+end
+
+--[[ Кнопка на окнах Bagnon/Banknon: обёртка глобальной BagnonFrame_Generate
      (паттерн из Bagnon_Core/core/Frame.lua:71-78 и spot/spot.lua).
      Кнопка текстовая, как "Показать сумки" (BagnonShowBags): без графической рамки,
      шрифт GameFontNormal, подсветка при наведении сменой цвета текста. ]]--
 local function AttachButton(frame)
-	if frame:GetName() ~= "Bagnon" then return end
-	if getglobal("BagnonSortButton") then return end
+	local frameName = frame:GetName()
+	local onClick
+	if frameName == "Bagnon" then
+		onClick = Run
+	elseif frameName == "Banknon" then
+		onClick = RunBank
+	else
+		return
+	end
 
-	local btn = CreateFrame("Button", "BagnonSortButton", frame)
+	local btnName = frameName .. "SortButton"
+	if getglobal(btnName) then return end
+
+	local btn = CreateFrame("Button", btnName, frame)
 	btn:SetHeight(32)
 	btn:SetWidth(60)
 
@@ -636,14 +669,14 @@ local function AttachButton(frame)
 	btn:SetFontString(fs)
 	btn:SetText(BagnonSort_L.BUTTON)
 
-	local anchor = getglobal("BagnonShowBags")
+	local anchor = getglobal(frameName .. "ShowBags")
 	if anchor then
 		btn:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", 4, 0)
 	else
 		btn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 88, 0)
 	end
 
-	btn:SetScript("OnClick", function() Run() end)
+	btn:SetScript("OnClick", function() onClick() end)
 	btn:SetScript("OnEnter", function()
 		if this:IsEnabled() == 1 then
 			this:GetFontString():SetTextColor(1, 1, 1)   -- highlight (белый)
