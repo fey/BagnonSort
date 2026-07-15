@@ -1,0 +1,7 @@
+## Interface: 11200
+## Title: Bagnon Sort
+## Notes: Сортировка предметов в сумках для Bagnon
+## Dependencies: Bagnon_Core
+## Author: BagnonSort
+localization.lua
+BagnonSort.lua
